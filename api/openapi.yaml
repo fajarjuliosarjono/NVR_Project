@@ -1,0 +1,438 @@
+openapi: 3.0.3
+info:
+  title: NVR Mobile API
+  version: "1.0"
+  description: |
+    API untuk aplikasi mobile (Android/iOS) NVR. Semua endpoint ada di bawah `/v1` dan memakai HTTPS.
+
+    **Autentikasi**
+    1. `POST /v1/auth/login` mengembalikan `access_token` (berlaku 15 menit) dan `refresh_token` (30 hari).
+    2. Kirim `Authorization: Bearer <access_token>` di setiap request.
+    3. Jika menerima `401` dengan `code: unauthorized`, panggil `POST /v1/auth/refresh`. Refresh token **berputar**:
+       setiap pemakaian menghasilkan refresh token baru, yang lama langsung tidak berlaku. Simpan yang terbaru
+       di Keychain (iOS) / EncryptedSharedPreferences atau Keystore (Android).
+    4. Jika refresh gagal (`invalid_refresh_token`), minta pengguna login ulang.
+
+    **Pemutar video**: pemutar native tidak bisa dipakai dengan header Authorization untuk semua sub-request HLS.
+    Karena itu `GET /v1/cameras/{id}/live` dan `GET /v1/recordings/{id}/stream` mengembalikan URL yang sudah
+    memuat token stream di path (`/s/<token>/...`). Berikan URL itu langsung ke AVPlayer / ExoPlayer, dan minta URL
+    baru sebelum `expires_at`. Perlakukan URL itu sebagai rahasia (jangan dicatat atau dibagikan).
+
+    **Role**: `admin` (full akses) dan `viewer` (read only). Endpoint bertanda admin mengembalikan `403` untuk viewer.
+
+    **Format error**: `{"error": "pesan", "code": "kode_mesin"}`. Kode: `unauthorized`, `invalid_credentials`,
+    `invalid_refresh_token`, `forbidden`, `bad_request`, `wrong_password`, `not_found`, `rate_limited`, `upstream_error`, `internal`.
+    Waktu (`start`, `expires_at`, dll.) berupa Unix timestamp dalam detik (UTC).
+servers:
+  - url: https://cctv.fng.my.id
+    description: Server produksi (ganti sesuai domain Anda)
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Kamera
+  - name: Rekaman
+  - name: Monitoring
+  - name: Pengguna
+paths:
+  /v1/health:
+    get:
+      tags: [Auth]
+      summary: Cek server (tanpa login)
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  api_version: { type: integer, example: 1 }
+                  time: { type: integer, description: Waktu server (Unix detik) }
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+                device_name: { type: string, description: "Nama perangkat, tampil di daftar sesi. Contoh: Pixel 8 Budi" }
+      responses:
+        "200": { description: Berhasil, content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Perbarui token (refresh token berputar)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200": { description: Pasangan token baru, content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout (mencabut refresh token perangkat ini)
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } }
+  /v1/me:
+    get:
+      tags: [Auth]
+      summary: Profil pengguna yang login
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/me/password:
+    post:
+      tags: [Auth]
+      summary: Ganti password sendiri
+      description: Semua perangkat lain otomatis logout. Respons berisi token baru untuk perangkat ini.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current, password]
+              properties:
+                current: { type: string }
+                password: { type: string, minLength: 8 }
+                device_name: { type: string }
+      responses:
+        "200": { description: Token baru, content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/me/sessions:
+    get:
+      tags: [Auth]
+      summary: Daftar perangkat yang sedang login
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Session" }
+  /v1/me/sessions/{id}:
+    delete:
+      tags: [Auth]
+      summary: Keluarkan satu perangkat
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Dicabut }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/cameras:
+    get:
+      tags: [Kamera]
+      summary: Daftar kamera
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Camera" }
+    post:
+      tags: [Kamera]
+      summary: Tambah kamera (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, rtsp_url]
+              properties:
+                name: { type: string }
+                rtsp_url: { type: string, example: "rtsp://user:pass@192.168.1.20:554/Streaming/Channels/101" }
+                enabled: { type: boolean, default: true }
+      responses:
+        "201": { description: Dibuat, content: { application/json: { schema: { $ref: "#/components/schemas/Camera" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/cameras/{id}:
+    delete:
+      tags: [Kamera]
+      summary: Hapus kamera (admin)
+      description: Rekaman lama tidak ikut dihapus.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "204": { description: Dihapus }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/cameras/{id}/start:
+    post:
+      tags: [Kamera]
+      summary: Mulai merekam (admin)
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "204": { description: OK }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/cameras/{id}/stop:
+    post:
+      tags: [Kamera]
+      summary: Hentikan perekaman (admin)
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "204": { description: OK }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/cameras/{id}/live:
+    get:
+      tags: [Kamera]
+      summary: URL live (HLS)
+      description: Berikan `url` ke AVPlayer / ExoPlayer (`MediaItem` HLS). Berlaku 6 jam. Kamera dibuka saat ada penonton, jadi pemutaran pertama bisa butuh beberapa detik; biarkan pemutar mencoba ulang.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StreamUrl" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/recordings:
+    get:
+      tags: [Rekaman]
+      summary: Daftar rekaman (terbaru lebih dulu, dengan paginasi)
+      parameters:
+        - name: location
+          in: query
+          description: "`local` = ada di disk server (flashdisk/HDD), `drive` = sudah ada di Google Drive. Kosong = semua."
+          schema: { type: string, enum: [local, drive] }
+        - { name: camera_id, in: query, schema: { type: integer } }
+        - { name: from, in: query, description: Awal rentang (Unix detik), schema: { type: integer } }
+        - { name: to, in: query, description: Akhir rentang (Unix detik), schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer, default: 100, minimum: 1, maximum: 500 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0, minimum: 0 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer, description: Jumlah seluruh hasil (untuk paginasi) }
+                  limit: { type: integer }
+                  offset: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Recording" }
+  /v1/recordings/{id}/stream:
+    get:
+      tags: [Rekaman]
+      summary: URL putar / unduh rekaman (MP4)
+      description: |
+        `url` bisa langsung diputar (mendukung Range, jadi seek berfungsi). `download_url` memicu unduhan.
+        Berlaku 2 jam. Rekaman yang hanya ada di Google Drive diunduh server lebih dulu, jadi permintaan pertama
+        bisa butuh puluhan detik; atur timeout pemutar cukup panjang.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string, example: mp4 }
+                  url: { type: string }
+                  download_url: { type: string }
+                  expires_at: { type: integer }
+  /v1/recordings/sync:
+    post:
+      tags: [Rekaman]
+      summary: Baca ulang daftar rekaman dari Google Drive (admin)
+      description: Berjalan di latar belakang. Panggil ulang daftar rekaman setelah 1-2 menit.
+      responses:
+        "202": { description: Dimulai }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/status:
+    get:
+      tags: [Monitoring]
+      summary: Monitoring Google Drive, antrean upload, dan disk (admin)
+      description: Isi sama dengan menu Monitoring di web. Cukup di-poll tiap 10 detik atau lebih jarang.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/users:
+    get:
+      tags: [Pengguna]
+      summary: Daftar pengguna (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        username: { type: string }
+                        role: { type: string, enum: [admin, viewer] }
+                        created: { type: integer, description: Unix milidetik }
+    post:
+      tags: [Pengguna]
+      summary: Tambah pengguna (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, description: "3-32 karakter: huruf, angka, titik, minus, garis bawah" }
+                password: { type: string, minLength: 8 }
+                role: { type: string, enum: [admin, viewer], default: viewer }
+      responses:
+        "201": { description: Dibuat }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/users/{name}:
+    put:
+      tags: [Pengguna]
+      summary: Ubah role atau reset password (admin)
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [admin, viewer] }
+                password: { type: string, minLength: 8 }
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Pengguna]
+      summary: Hapus pengguna (admin)
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Dihapus }
+        "400": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              code: { type: string }
+  schemas:
+    User:
+      type: object
+      properties:
+        username: { type: string }
+        role: { type: string, enum: [admin, viewer] }
+    TokenResponse:
+      type: object
+      properties:
+        token_type: { type: string, example: Bearer }
+        access_token: { type: string }
+        expires_in: { type: integer, example: 900 }
+        refresh_token: { type: string }
+        refresh_expires_in: { type: integer, example: 2592000 }
+        user: { $ref: "#/components/schemas/User" }
+    Session:
+      type: object
+      properties:
+        id: { type: string }
+        device: { type: string }
+        created: { type: integer }
+        last_used: { type: integer }
+        expires: { type: integer }
+    Camera:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        rtsp_url: { type: string, description: Password disamarkan }
+        enabled: { type: boolean }
+        running: { type: boolean, description: Sedang merekam }
+    Recording:
+      type: object
+      properties:
+        id: { type: integer }
+        camera_id: { type: integer }
+        camera_name: { type: string, nullable: true }
+        start: { type: integer, description: Waktu mulai segmen (Unix detik) }
+        size: { type: integer, description: Byte }
+        local: { type: boolean }
+        uploaded: { type: boolean }
+        location: { type: string, enum: [local, local+drive, drive] }
+    StreamUrl:
+      type: object
+      properties:
+        type: { type: string, example: hls }
+        url: { type: string }
+        path: { type: string }
+        expires_at: { type: integer }
+    Status:
+      type: object
+      description: Lihat menu Monitoring di web untuk arti tiap bidang.
+      properties:
+        now: { type: integer }
+        config: { type: object }
+        drive: { type: object }
+        queue: { type: object }
+        local: { type: object }
+        cameras: { type: array, items: { type: object } }

@@ -5,6 +5,9 @@ import cookieParser from 'cookie-parser';
 import jwt from 'jsonwebtoken';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { UserStore } from './users.js';
+import { SessionStore } from './sessions.js';
+import { makeAuth } from './auth.js';
+import { mountMobile } from './mobile.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -17,6 +20,7 @@ const {
   JWT_SECRET,
   COOKIE_SECURE = 'false',
   STATE_DIR = path.join(here, 'state'),
+  PUBLIC_URL = '',
 } = process.env;
 
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -25,6 +29,9 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 }
 
 const users = new UserStore(STATE_DIR);
+const sessions = new SessionStore(STATE_DIR);
+const auth = makeAuth({ JWT_SECRET, users });
+const { requireAuth, requireAdmin } = auth;
 // Admin awal dibuat dari .env hanya jika belum ada pengguna sama sekali.
 if (users.isEmpty()) {
   if (!ADMIN_PASSWORD) {
@@ -53,6 +60,8 @@ function noteFail(ip) {
   if (!e || Date.now() - e.t >= WINDOW) fails.set(ip, { n: 1, t: Date.now() });
   else e.n++;
 }
+
+const rate = { tooMany, noteFail, clear: (ip) => fails.delete(ip) };
 
 const COOKIE = 'nvr_session';
 function setSession(res, username, u) {
@@ -83,25 +92,6 @@ app.post('/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-// Sesi valid hanya jika pengguna masih ada dan versi token cocok (berubah saat password diganti).
-// Role selalu diambil dari penyimpanan, jadi perubahan role langsung berlaku.
-function requireAuth(req, res, next) {
-  try {
-    const p = jwt.verify(req.cookies[COOKIE] ?? '', JWT_SECRET);
-    const u = users.get(p.sub);
-    if (!u || u.tv !== p.tv) throw new Error('stale');
-    req.user = { username: p.sub, role: u.role };
-    next();
-  } catch {
-    res.status(401).json({ error: 'belum login' });
-  }
-}
-
-function requireAdmin(req, res, next) {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'hanya admin' });
-  next();
-}
-
 const wrap = (fn) => (req, res) => {
   try {
     fn(req, res);
@@ -120,6 +110,7 @@ app.post('/auth/password', requireAuth, json, wrap((req, res) => {
     return res.status(400).json({ error: 'password lama salah' });
   }
   users.setPassword(req.user.username, String(password));
+  sessions.revokeAllFor(req.user.username);
   setSession(res, req.user.username, users.get(req.user.username));
   res.json({ ok: true });
 }));
@@ -138,14 +129,21 @@ app.put('/users/:name', requireAuth, requireAdmin, json, wrap((req, res) => {
     if (name === req.user.username && role !== 'admin') throw new Error('tidak bisa menurunkan role diri sendiri');
     users.setRole(name, String(role));
   }
-  if (password) users.setPassword(name, String(password));
+  if (password) {
+    users.setPassword(name, String(password));
+    sessions.revokeAllFor(name);
+  }
   res.json({ ok: true });
 }));
 app.delete('/users/:name', requireAuth, requireAdmin, wrap((req, res) => {
   if (req.params.name === req.user.username) throw new Error('tidak bisa menghapus akun sendiri');
   users.remove(req.params.name);
+  sessions.revokeAllFor(req.params.name);
   res.status(204).end();
 }));
+
+// API mobile /v1 dan URL stream bertoken /s/...
+mountMobile(app, { users, sessions, auth, rate, RECORDER_URL, MEDIAMTX_HLS_URL, PUBLIC_URL, here });
 
 // API recorder: viewer hanya boleh GET; perubahan (tambah/hapus/start/stop kamera) khusus admin.
 app.use(

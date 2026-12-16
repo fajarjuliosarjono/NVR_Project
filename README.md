@@ -43,6 +43,11 @@ Lupa password admin satu-satunya: hapus `users.json` agar admin awal dibuat ulan
 docker compose exec api rm /app/state/users.json && docker compose restart api
 ```
 
+## API untuk aplikasi mobile
+API versi 1 di `/v1/*` untuk aplikasi Android/iOS: login dengan token Bearer + refresh token, kamera, live (HLS), rekaman (filter dan paginasi), putar/unduh rekaman, monitoring, dan manajemen pengguna. URL live dan rekaman bertoken di path (`/s/<token>/...`) sehingga bisa langsung diberikan ke AVPlayer / ExoPlayer.
+Panduan dan contoh Kotlin/Swift: [`docs/MOBILE_API.md`](docs/MOBILE_API.md). Spesifikasi OpenAPI: [`api/openapi.yaml`](api/openapi.yaml), juga di `GET /v1/openapi.yaml`.
+Opsional: set `PUBLIC_URL=https://domain-anda` di `.env` agar URL stream selalu memakai domain publik.
+
 ## Monitoring
 Menu **Monitoring** (admin) menampilkan: kuota akun Google Drive dan porsi rekaman NVR, jumlah file dan rentang tanggal di Drive, laju pertumbuhan dan perkiraan kapan Drive penuh, antrean upload (jumlah, file tertua, kecepatan, perkiraan selesai, error terakhir), pemakaian disk lokal, dan ringkasan per kamera. Halaman diperbarui otomatis tiap 10 detik dan memberi peringatan (kuota hampir penuh, upload gagal, antrean menumpuk, disk hampir penuh). Datanya dari endpoint recorder `GET /status`. Statistik upload (berhasil/gagal, kecepatan) dihitung sejak recorder start; kuota akun dibaca dari `rclone about` dan di-cache 10 menit.
 

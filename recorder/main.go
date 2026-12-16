@@ -364,8 +364,19 @@ func (a *App) routes() http.Handler {
 		case "drive":
 			loc = " AND uploaded=1"
 		}
-		rows, err := a.db.Query(`SELECT id,camera_id,start,size,uploaded,local FROM recordings
-WHERE (?=0 OR camera_id=?) AND start>=? AND start<=?`+loc+` ORDER BY start DESC LIMIT 50000`, cam, cam, from, to)
+		where := `WHERE (?=0 OR camera_id=?) AND start>=? AND start<=?` + loc
+		// Paginasi opsional (untuk aplikasi mobile): limit & offset. Tanpa limit, perilaku lama (maks. 50000).
+		limit, offset := int64(50000), int64(0)
+		if v, _ := strconv.ParseInt(q.Get("limit"), 10, 64); v > 0 {
+			limit = min(v, 50000)
+			offset, _ = strconv.ParseInt(q.Get("offset"), 10, 64)
+			offset = max(offset, 0)
+			var total int64
+			a.db.QueryRow(`SELECT COUNT(*) FROM recordings `+where, cam, cam, from, to).Scan(&total)
+			w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+		}
+		rows, err := a.db.Query(`SELECT id,camera_id,start,size,uploaded,local FROM recordings `+where+
+			` ORDER BY start DESC, id DESC LIMIT ? OFFSET ?`, cam, cam, from, to, limit, offset)
 		if err != nil {
 			httpErr(w, 500, err.Error())
 			return
