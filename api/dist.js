@@ -136,9 +136,9 @@ ol{padding-left:20px;margin:8px 0}li{margin:4px 0}
 <div class="card"><h2>iPhone / iPad (SideStore)</h2>
 ${i
   ? `<div class="muted">Versi ${esc(i.version)} (${esc(i.build)}) &middot; ${esc(mb(i.size))}${i.date ? ' &middot; ' + esc(i.date) : ''}</div>
-<ol><li>Pasang <b>SideStore</b> dan aktifkan LocalDevVPN (sekali saja; lihat panduan di bawah).</li>
+<ol><li>Pasang <b>SideStore</b> dan siapkan VPN loopback (WireGuard dengan konfigurasi SideStore; sekali saja, lihat panduan di bawah).</li>
 <li>Ketuk tombol di bawah untuk menambahkan sumber ini ke SideStore.</li>
-<li>Buka tab <b>Sources</b>, pilih <b>NVR</b>, lalu <b>Install</b>.</li></ol>
+<li>Nyalakan tunnel WireGuard, buka tab <b>Sources</b>, pilih <b>NVR</b>, lalu <b>Install</b>.</li></ol>
 <a class="btn" href="sidestore://source?url=${encodeURIComponent(src)}">Tambahkan ke SideStore</a>
 <a class="btn alt" href="altstore://source?url=${encodeURIComponent(src)}">Tambahkan ke AltStore</a>
 <div class="muted" style="margin-top:10px">Atau salin alamat sumber ini dan tempel di SideStore, Sources, tanda +:</div>

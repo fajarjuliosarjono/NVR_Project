@@ -24,19 +24,33 @@ Semuanya **publik** (tanpa login), karena SideStore tidak bisa mengirim kredensi
 dan token tidak tertanam di dalamnya. Folder rilis di server: `~/cctv/nvr/dist/` (di-mount ke container `api`).
 
 ## A. Pemasangan pertama (sekali saja)
-Ikuti panduan resmi: https://docs.sidestore.io/docs/installation/prerequisites . Ringkasnya:
 
-1. **iPhone**: pasang **LocalDevVPN** dari App Store dan sambungkan (VPN lokal ke perangkat sendiri, tidak mengirim data ke internet).
+> **LocalDevVPN sudah dicabut dari App Store (Desember 2026).** Panduan resmi SideStore masih menyebutnya, tetapi aplikasinya tidak
+> bisa diunduh lagi. Pengganti yang dipakai komunitas adalah **WireGuard** (aplikasi resmi, gratis di App Store) dengan konfigurasi
+> loopback, dan SideStore sendiri yang menjawab tunnel itu lewat fitur **EMProxy (WireGuard) Server**. Jalur ini dilaporkan bekerja,
+> tetapi SideStore menandainya sebagai cara lama dan pernah rusak di beberapa build nightly, jadi **belum diuji di perangkat ini**.
+> Kalau LocalDevVPN masih terpasang di iPhone Anda, tetap bisa dipakai seperti biasa.
+
+Panduan resmi (bagian iloader dan pairing masih berlaku): https://docs.sidestore.io/docs/installation/prerequisites
+
+1. **iPhone**: pasang **WireGuard** dari App Store. Unduh konfigurasi loopback resmi SideStore
+   (https://raw.githubusercontent.com/SideStore/SideStore/develop/SideStore.conf) dan simpan ke aplikasi **Berkas**.
+   Di WireGuard ketuk **+**, **Buat dari berkas atau arsip**, pilih `SideStore.conf`, dan izinkan konfigurasi VPN.
 2. **Mac**: pasang **iloader** (lihat panduan di atas), colok iPhone dengan kabel, masuk dengan Apple ID, pilih iPhone, lalu **Install SideStore (Stable)**.
 3. **iPhone**: Pengaturan, Umum, VPN & Manajemen Perangkat, **Percayai** akun Anda. Pengaturan, Privasi & Keamanan, aktifkan **Developer Mode** (iPhone restart).
-4. Buka LocalDevVPN, Connect. Buka SideStore, masuk dengan Apple ID yang sama, tab **My Apps**, ketuk penghitung "7 DAYS" di samping SideStore untuk menyelesaikan penyiapan.
+4. Nyalakan tunnel **SideStore** di WireGuard. Buka SideStore, masuk dengan Apple ID yang sama, lalu di **Settings** aktifkan
+   **EMProxy (WireGuard) Server**. Di tab **My Apps**, ketuk penghitung "7 DAYS" di samping SideStore untuk menyelesaikan penyiapan.
 
-Syarat: iPhone iOS 15+, koneksi Wi-Fi saat memasang/memperpanjang. Batas Apple ID gratis: **3 aplikasi aktif** (SideStore ikut dihitung) dan 10 App ID per minggu.
+Syarat: iPhone iOS 15+, koneksi **Wi-Fi** saat memasang/memperpanjang (WireGuard tidak jalan di Mode Pesawat). Batas Apple ID gratis:
+**3 aplikasi aktif** (SideStore ikut dihitung) dan 10 App ID per minggu. Hanya satu VPN yang bisa aktif; matikan VPN/pemblokir DNS lain saat memperpanjang.
+
+Bila SideStore menolak (mis. "device not reachable" atau gagal menemukan tunnel), kemungkinan penyebabnya build SideStore yang tidak
+cocok dengan jalur WireGuard. Lihat https://github.com/SideStore/SideStore/issues/1486 dan coba build Stable/Nightly lain, atau gunakan cadangan di bagian E.
 
 ## B. Memasang NVR dari server ini
 1. Di iPhone, buka `https://cctv.fng.my.id/app/` di Safari dan ketuk **Tambahkan ke SideStore**
    (atau di SideStore: Sources, tanda +, tempel `https://cctv.fng.my.id/app/altstore.json`).
-2. Di tab **Sources**, pilih **NVR**, lalu **Install**. LocalDevVPN harus tersambung.
+2. Di tab **Sources**, pilih **NVR**, lalu **Install**. Tunnel WireGuard **SideStore** harus menyala dan iPhone memakai Wi-Fi.
 3. Buka NVR, isi alamat server, username, dan password.
 
 ## C. Perpanjangan otomatis
@@ -45,16 +59,16 @@ persisnya tidak bisa dijamin. Agar perpanjangan **terjadi lebih sering dari 5 ha
 
 1. Pintasan, tab **Otomasi**, **+**, **Waktu dalam Sehari**. Jam 03:00, ulangi **Mingguan**, pilih hari **Senin dan Kamis**
    (selang 3 dan 4 hari, selalu di bawah 5 hari). Pilih **Jalankan Segera**.
-2. Aksi, berurutan: **Atur VPN** (LocalDevVPN, nyala), **Segarkan Semua App** (SideStore), **Tunggu 60 detik**, **Atur VPN** (mati).
-3. Simpan. Nama aksi bisa sedikit berbeda antarversi SideStore/iOS.
+2. Aksi, berurutan: **Atur VPN** (tunnel WireGuard `SideStore`, nyala), **Segarkan Semua App** (SideStore), **Tunggu 60 detik**, **Atur VPN** (mati).
+3. Simpan. Nama aksi bisa sedikit berbeda antarversi SideStore/iOS; langkah ini juga belum diuji di perangkat ini.
 
-Cadangan manual kapan saja: nyalakan LocalDevVPN, buka SideStore, **My Apps**, ketuk penghitung hari di samping NVR.
+Cadangan manual kapan saja: nyalakan tunnel WireGuard, buka SideStore, **My Apps**, ketuk penghitung hari di samping NVR.
 Kalau aplikasi sudah kedaluwarsa dan tidak mau dibuka, pasang ulang dengan cara yang sama; data login tersimpan di Keychain dan umumnya tetap ada.
 
 > Bila ingin tanpa urusan perpanjangan sama sekali: akun Apple Developer berbayar ($99/tahun) membuat aplikasi berlaku 1 tahun.
 
 ## D. Merilis versi baru (di Mac)
-Syarat: Flutter dan Xcode terpasang, dan **komponen platform iOS** terpasang di Xcode (Xcode, Settings, Components).
+Syarat: Flutter dan Xcode terpasang, dan **platform iOS** terpasang di Xcode (Xcode, Settings, Components).
 ```sh
 cd "/Volumes/Temp Project/NVR"
 scripts/publish-app.sh ios --bump --notes "Perbaikan live view"
@@ -71,11 +85,19 @@ Setelah itu:
 Variabel skrip: `NVR_SSH` (default `root@10.253.101.97`), `NVR_DIST` (default `/root/cctv/nvr/dist`), `NVR_PUBLIC_URL` (default `https://cctv.fng.my.id`).
 Atur `PUBLIC_URL=https://cctv.fng.my.id` di `.env` server agar tautan di `altstore.json` selalu memakai domain publik.
 
+## E. Cadangan bila jalur VPN SideStore tidak berhasil
+- **Pasang langsung dari Mac dengan Xcode** (Apple ID gratis): colok iPhone lalu `cd mobile && flutter run --release -d <id-iphone>`.
+  Berlaku 7 hari, jadi harus dipasang ulang dari Mac sebelum habis. Tidak butuh VPN, SideStore, maupun server.
+- **AltStore Classic + AltServer di Mac**: AltServer memperpanjang aplikasi lewat Wi-Fi selama Mac menyala dan satu jaringan dengan iPhone.
+  Sumber `https://cctv.fng.my.id/app/altstore.json` kompatibel dengan AltStore (Sources, tanda +). Tidak butuh VPN loopback.
+- **Akun Apple Developer berbayar**: berlaku 1 tahun, tanpa perpanjangan.
+
 ## Pemecahan masalah
 | Gejala | Penyebab / solusi |
 |---|---|
-| SideStore gagal memasang atau memperpanjang | LocalDevVPN belum tersambung, atau bukan Wi-Fi. Sambungkan lalu ulangi. |
+| SideStore gagal memasang atau memperpanjang | Tunnel WireGuard belum menyala, EMProxy (WireGuard) Server belum diaktifkan di SideStore, atau bukan Wi-Fi. |
+| SideStore tidak menemukan perangkat/tunnel | Build SideStore tidak cocok dengan jalur WireGuard (issue SideStore #1486); coba build lain atau pakai cadangan di bagian E. |
 | `ADI error` atau gagal login saat refresh | Server anisette sementara bermasalah; ganti "Anisette URL" di pengaturan SideStore atau coba lagi nanti. |
 | Pairing file kedaluwarsa (setelah update iOS/reset) | Buat ulang dengan iloader di Mac. |
 | Sumber tidak bisa ditambahkan | Buka `https://cctv.fng.my.id/app/altstore.json` di Safari; harus menampilkan JSON. Cek Cloudflare Tunnel dan `PUBLIC_URL`. |
-| Build iOS: `iOS xx.x is not installed` | Pasang komponen iOS di Xcode, Settings, Components. |
+| Build iOS: `iOS xx.x is not installed` | Pasang platform iOS di Xcode, Settings, Components. |
