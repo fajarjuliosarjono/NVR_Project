@@ -49,8 +49,9 @@ docker compose exec api rm /app/state/users.json && docker compose restart api
 1. ffmpeg merekam ke disk lokal (`data/recordings/<id_kamera>/YYYYMMDD_HHMMSS.mp4`).
 2. Setiap 30 detik, segmen yang sudah selesai ditulis diunggah dengan `rclone copyto` ke `RCLONE_REMOTE/<id_kamera>/<nama_file>`. Jika gagal (internet putus, kuota, dll.), segmen tetap di lokal dan dicoba lagi pada siklus berikutnya.
 3. Salinan lokal dihapus jika sudah terunggah **dan** salah satu kondisi ini terpenuhi: umurnya melebihi `LOCAL_BUFFER_HOURS`, atau total buffer lokal melebihi `MAX_STORAGE_GB`. Segmen yang belum terunggah tidak pernah dihapus oleh batas ukuran.
-4. `RETENTION_DAYS` menghapus rekaman dari lokal, dari Drive, dan dari database.
-5. Saat rekaman yang hanya ada di Drive diputar, file diunduh ke `data/cache/` lalu diputar dari sana. Cache dibersihkan setelah 1 jam.
+4. Dengan Drive aktif, rekaman di Drive hanya dihapus otomatis jika `DRIVE_RETENTION_DAYS` > 0 (default 0 = disimpan selamanya, jadi pantau kapasitas Drive). `RETENTION_DAYS` hanya berlaku saat `RCLONE_REMOTE` kosong.
+5. Daftar file di Drive dibaca ulang ke database saat recorder start dan tiap 6 jam, serta lewat tombol **Sinkron Drive** (admin) di menu Rekaman. Jadi semua rekaman di Drive tetap tampil walaupun database dibuat ulang.
+6. Saat rekaman yang hanya ada di Drive diputar, file diunduh ke `data/cache/` lalu diputar dari sana. Cache dibersihkan setelah 1 jam.
 
 Jika `RCLONE_REMOTE` kosong, tidak ada upload dan semua rekaman tetap di disk lokal.
 
@@ -60,7 +61,8 @@ Jika `RCLONE_REMOTE` kosong, tidak ada upload dan semua rekaman tetap di disk lo
 | `RCLONE_REMOTE` | kosong | Tujuan upload, format `namaremote:folder`, mis. `gdrive:nvr`. Kosong = upload mati. |
 | `LOCAL_BUFFER_HOURS` | 24 | Lama salinan lokal dipertahankan setelah terunggah. |
 | `MAX_STORAGE_GB` | 0 | Batas ukuran buffer lokal. 0 = tanpa batas. |
-| `RETENTION_DAYS` | 7 | Total masa simpan (lokal + Drive). |
+| `RETENTION_DAYS` | 7 | Masa simpan rekaman lokal saat Drive tidak dipakai. |
+| `DRIVE_RETENTION_DAYS` | 0 | Masa simpan di Drive. 0 = tidak dihapus otomatis. |
 | `RCLONE_BIN` | rclone | Lokasi biner rclone. |
 | `RCLONE_CONFIG` | (default rclone) | Lokasi `rclone.conf`. Di Docker sudah diset ke `/config/rclone.conf`. |
 

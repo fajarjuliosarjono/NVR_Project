@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -82,8 +86,14 @@ func (a *App) removeLocal(r recRow) bool {
 
 func (a *App) retainOnce(ctx context.Context) {
 	// 1. Retensi total: hapus lokal + remote + baris DB untuk rekaman yang melewati RETENTION_DAYS.
-	if a.cfg.RetentionDays > 0 {
-		cutoff := time.Now().AddDate(0, 0, -a.cfg.RetentionDays).Unix()
+	// Dengan remote aktif, masa simpan ditentukan DRIVE_RETENTION_DAYS (0 = simpan selamanya).
+	// Tanpa remote, RETENTION_DAYS berlaku untuk rekaman lokal.
+	days := a.cfg.RetentionDays
+	if a.remoteEnabled() {
+		days = a.cfg.DriveRetentionDays
+	}
+	if days > 0 {
+		cutoff := time.Now().AddDate(0, 0, -days).Unix()
 		for _, r := range a.queryRows(selCols+`WHERE start<?`, cutoff) {
 			if r.local && !a.removeLocal(r) {
 				continue
@@ -194,4 +204,104 @@ func (a *App) fileForPlayback(ctx context.Context, id int64) (string, error) {
 		return "", fmt.Errorf("unduh remote: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return dst, os.Rename(tmp, dst)
+}
+
+// bumpCameraSeq memastikan ID kamera baru tidak bertabrakan dengan ID kamera lama yang
+// rekamannya masih ada (mis. setelah database dibuat ulang).
+func (a *App) bumpCameraSeq() {
+	var maxCam sql.NullInt64
+	a.db.QueryRow(`SELECT MAX(camera_id) FROM recordings`).Scan(&maxCam)
+	if !maxCam.Valid {
+		return
+	}
+	var seq int64
+	err := a.db.QueryRow(`SELECT seq FROM sqlite_sequence WHERE name='cameras'`).Scan(&seq)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		a.db.Exec(`INSERT INTO sqlite_sequence(name,seq) VALUES('cameras',?)`, maxCam.Int64)
+	case err == nil && seq < maxCam.Int64:
+		a.db.Exec(`UPDATE sqlite_sequence SET seq=? WHERE name='cameras'`, maxCam.Int64)
+	}
+}
+
+// syncRemote membaca daftar file di remote dan mengisi database dengan rekaman yang belum tercatat,
+// sehingga semua rekaman di Drive tampil walaupun database dibuat ulang atau sudah melewati masa simpan.
+func (a *App) syncRemote(ctx context.Context) {
+	if !a.remoteEnabled() || !a.syncMu.TryLock() {
+		return
+	}
+	defer a.syncMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, a.cfg.Rclone, "lsf", "-R", "--files-only", "--format", "sp", "--separator", "|", a.cfg.Remote).Output()
+	if err != nil {
+		log.Printf("sync remote gagal: %v", err)
+		return
+	}
+
+	type item struct {
+		cam   int64
+		file  string
+		start int64
+		size  int64
+	}
+	var items []item
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		sizeStr, rel, ok := strings.Cut(sc.Text(), "|")
+		dir, file := path.Split(rel)
+		if !ok || !strings.HasSuffix(file, ".mp4") {
+			continue
+		}
+		cam, err := strconv.ParseInt(strings.Trim(dir, "/"), 10, 64)
+		if err != nil {
+			continue
+		}
+		ts, err := time.ParseInLocation("20060102_150405", strings.TrimSuffix(file, ".mp4"), time.Local)
+		if err != nil {
+			continue
+		}
+		size, _ := strconv.ParseInt(sizeStr, 10, 64)
+		items = append(items, item{cam, file, ts.Unix(), size})
+	}
+
+	tx, err := a.db.Begin()
+	if err != nil {
+		return
+	}
+	stmt, err := tx.Prepare(`INSERT INTO recordings(camera_id,start,size,path,uploaded,local) VALUES(?,?,?,?,1,0)
+ON CONFLICT(path) DO UPDATE SET uploaded=1 WHERE recordings.size=excluded.size`)
+	if err != nil {
+		tx.Rollback()
+		return
+	}
+	for _, it := range items {
+		stmt.Exec(it.cam, it.start, it.size, filepath.Join(a.cfg.DataDir, "recordings", strconv.FormatInt(it.cam, 10), it.file))
+	}
+	stmt.Close()
+	if err := tx.Commit(); err != nil {
+		log.Printf("sync remote: commit: %v", err)
+		return
+	}
+	a.bumpCameraSeq()
+	log.Printf("sync remote selesai: %d file di remote", len(items))
+}
+
+func (a *App) syncLoop(ctx context.Context) {
+	t := time.NewTicker(6 * time.Hour)
+	defer t.Stop()
+	select { // beri waktu service lain siap
+	case <-ctx.Done():
+		return
+	case <-time.After(20 * time.Second):
+	}
+	for {
+		a.syncRemote(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }

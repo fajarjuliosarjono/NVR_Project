@@ -22,16 +22,17 @@ import (
 )
 
 type Config struct {
-	DataDir       string
-	Addr          string
-	SegmentSec    int
-	RetentionDays int
-	MaxGB         float64
-	FFmpeg        string
-	Remote        string // contoh: gdrive:nvr (kosong = tanpa upload)
-	Rclone        string
-	BufferHours   int
-	MediaMTXAPI   string // contoh: http://mediamtx:9997 (kosong = live view mati)
+	DataDir            string
+	Addr               string
+	SegmentSec         int
+	RetentionDays      int
+	MaxGB              float64
+	FFmpeg             string
+	Remote             string // contoh: gdrive:nvr (kosong = tanpa upload)
+	Rclone             string
+	BufferHours        int
+	DriveRetentionDays int    // 0 = rekaman di remote tidak dihapus otomatis
+	MediaMTXAPI        string // contoh: http://mediamtx:9997 (kosong = live view mati)
 }
 
 func env(k, d string) string {
@@ -46,17 +47,19 @@ func loadConfig() Config {
 	days, _ := strconv.Atoi(env("RETENTION_DAYS", "7"))
 	gb, _ := strconv.ParseFloat(env("MAX_STORAGE_GB", "0"), 64)
 	buf, _ := strconv.Atoi(env("LOCAL_BUFFER_HOURS", "24"))
+	drd, _ := strconv.Atoi(env("DRIVE_RETENTION_DAYS", "0"))
 	return Config{
-		Remote:        strings.TrimRight(env("RCLONE_REMOTE", ""), "/"),
-		Rclone:        env("RCLONE_BIN", "rclone"),
-		BufferHours:   buf,
-		MediaMTXAPI:   strings.TrimRight(env("MEDIAMTX_API", ""), "/"),
-		DataDir:       env("DATA_DIR", "./data"),
-		Addr:          env("RECORDER_ADDR", "127.0.0.1:8081"),
-		SegmentSec:    seg,
-		RetentionDays: days,
-		MaxGB:         gb,
-		FFmpeg:        env("FFMPEG_BIN", "ffmpeg"),
+		Remote:             strings.TrimRight(env("RCLONE_REMOTE", ""), "/"),
+		Rclone:             env("RCLONE_BIN", "rclone"),
+		BufferHours:        buf,
+		DriveRetentionDays: drd,
+		MediaMTXAPI:        strings.TrimRight(env("MEDIAMTX_API", ""), "/"),
+		DataDir:            env("DATA_DIR", "./data"),
+		Addr:               env("RECORDER_ADDR", "127.0.0.1:8081"),
+		SegmentSec:         seg,
+		RetentionDays:      days,
+		MaxGB:              gb,
+		FFmpeg:             env("FFMPEG_BIN", "ffmpeg"),
 	}
 }
 
@@ -85,6 +88,7 @@ type App struct {
 	cancels map[int64]context.CancelFunc
 	rootCtx context.Context
 	liveMu  sync.Mutex
+	syncMu  sync.Mutex
 }
 
 func maskURL(raw string) string {
@@ -250,6 +254,7 @@ func (a *App) indexOnce() {
 ON CONFLICT(path) DO UPDATE SET size=excluded.size`, camID, ts.Unix(), info.Size(), p)
 		return nil
 	})
+	a.bumpCameraSeq()
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -356,7 +361,7 @@ func (a *App) routes() http.Handler {
 			loc = " AND uploaded=1"
 		}
 		rows, err := a.db.Query(`SELECT id,camera_id,start,size,uploaded,local FROM recordings
-WHERE (?=0 OR camera_id=?) AND start>=? AND start<=?`+loc+` ORDER BY start DESC LIMIT 5000`, cam, cam, from, to)
+WHERE (?=0 OR camera_id=?) AND start>=? AND start<=?`+loc+` ORDER BY start DESC LIMIT 50000`, cam, cam, from, to)
 		if err != nil {
 			httpErr(w, 500, err.Error())
 			return
@@ -369,6 +374,16 @@ WHERE (?=0 OR camera_id=?) AND start>=? AND start<=?`+loc+` ORDER BY start DESC 
 			list = append(list, x)
 		}
 		writeJSON(w, 200, list)
+	})
+
+	// Baca ulang daftar rekaman dari remote (Drive) ke database. Berjalan di latar belakang.
+	mux.HandleFunc("POST /recordings/sync", func(w http.ResponseWriter, r *http.Request) {
+		if !a.remoteEnabled() {
+			httpErr(w, 400, "RCLONE_REMOTE belum diatur")
+			return
+		}
+		go a.syncRemote(a.rootCtx)
+		writeJSON(w, 202, map[string]string{"status": "sinkronisasi dimulai"})
 	})
 
 	mux.HandleFunc("GET /recordings/{id}/file", func(w http.ResponseWriter, r *http.Request) {
@@ -425,6 +440,7 @@ func main() {
 	}
 	go a.indexLoop(ctx)
 	go a.liveLoop(ctx)
+	go a.syncLoop(ctx)
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: a.routes()}
 	go func() {

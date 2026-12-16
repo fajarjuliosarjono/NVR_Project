@@ -195,6 +195,8 @@
         <button type="button" data-h="6">6 jam</button>
         <button type="button" data-h="24">24 jam</button>
         <button type="button" data-h="168">7 hari</button>
+        <button type="button" data-h="0">Semua waktu</button>
+        <button type="button" id="syncDrive" class="hide" title="Baca ulang daftar rekaman dari Google Drive">&#8635; Sinkron Drive</button>
       </div>
     </div>
     <div class="card hide" id="playerCard">
@@ -308,7 +310,7 @@ function say(sel, text, err = false) { const e = $(sel); e.textContent = text; e
 const MENU_ICON = { dashboard: '\u{1F4FA}', recordings: '\u{1F39E}\uFE0F', cameras: '\u{1F4F7}', users: '\u{1F465}', password: '\u{1F511}' };
 document.querySelectorAll('nav button').forEach((b) => { b.dataset.name = b.textContent; b.textContent = MENU_ICON[b.dataset.page] + '  ' + b.textContent; });
 const fmtTime = (t) => new Date(t * 1000).toLocaleString('id-ID');
-const camName = (id) => (cams.find((c) => c.id === id) || {}).name || ('#' + id);
+const camName = (id) => (cams.find((c) => c.id === id) || {}).name || `Kamera #${id} (lama)`;
 
 // ---------- navigasi ----------
 function showLogin() {
@@ -395,6 +397,7 @@ async function initRecordings() {
     $('#recTo').value = toLocalInput(new Date(now.getTime() + 60000));
     $('#recFrom').value = toLocalInput(new Date(now.getTime() - 2 * 3600 * 1000));
     const setRange = (h) => {
+      if (!h) { $('#recFrom').value = ''; $('#recTo').value = ''; return; } // 0 = semua waktu
       const n = new Date();
       $('#recFrom').value = toLocalInput(new Date(n.getTime() - h * 3600 * 1000));
       $('#recTo').value = toLocalInput(new Date(n.getTime() + 60000));
@@ -402,12 +405,17 @@ async function initRecordings() {
     document.querySelectorAll('#recLocSeg button').forEach((b) => (b.onclick = () => {
       document.querySelectorAll('#recLocSeg button').forEach((x) => x.classList.toggle('on', x === b));
       $('#recLoc').value = b.dataset.v;
-      // Default rentang: flashdisk 2 jam terakhir, Drive 24 jam terakhir.
-      setRange(b.dataset.v === 'drive' ? 24 : 2);
+      // Default rentang: flashdisk 2 jam terakhir, Google Drive semua waktu.
+      setRange(b.dataset.v === 'drive' ? 0 : 2);
+      $('#syncDrive').classList.toggle('hide', b.dataset.v !== 'drive' || me.role !== 'admin');
       searchRecs();
     }));
     document.querySelectorAll('#recQuick button').forEach((b) => (b.onclick = () => { setRange(Number(b.dataset.h)); searchRecs(); }));
     $('#recCam').onchange = searchRecs;
+    $('#syncDrive').onclick = async () => {
+      try { await api('/api/recordings/sync', { method: 'POST' }); $('#recInfo').textContent = 'Sinkronisasi dengan Google Drive dimulai. Tekan Cari lagi dalam 1-2 menit.'; }
+      catch (x) { $('#recInfo').textContent = x.message; }
+    };
   }
   searchRecs();
 }
@@ -501,7 +509,7 @@ async function searchRecs() {
   const q = new URLSearchParams({ location: $('#recLoc').value, camera_id: $('#recCam').value, from, to });
   const recs = await api('/api/recordings?' + q);
   const total = recs.reduce((a, r) => a + r.size, 0);
-  $('#recInfo').textContent = `${recs.length} segmen, ${(total / 1073741824).toFixed(2)} GB` + (recs.length >= 5000 ? ' (dibatasi 5000, persempit rentang waktu)' : '');
+  $('#recInfo').textContent = `${recs.length} segmen, ${(total / 1073741824).toFixed(2)} GB` + (recs.length >= 50000 ? ' (dibatasi 50.000, persempit rentang waktu)' : '');
   dt.rows = recs.map(recRow); dt.page = 1;
   renderDt();
 }
