@@ -68,11 +68,22 @@ func (a *App) uploadOnce(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		var size int64
+		if fi, err := os.Stat(r.path); err == nil {
+			size = fi.Size()
+		}
+		a.up.begin(filepath.Base(r.path), size)
 		out, err := a.rclone(ctx, 30*time.Minute, "copyto", r.path, a.remotePath(r.cam, r.path))
 		if err != nil {
-			log.Printf("upload %d gagal: %v: %s", r.id, err, strings.TrimSpace(string(out)))
+			msg := strings.TrimSpace(string(out))
+			if len(msg) > 300 {
+				msg = msg[len(msg)-300:]
+			}
+			a.up.end(size, err, msg)
+			log.Printf("upload %d gagal: %v: %s", r.id, err, msg)
 			return // coba lagi di siklus berikutnya
 		}
+		a.up.end(size, nil, "")
 		a.db.Exec(`UPDATE recordings SET uploaded=1 WHERE id=?`, r.id)
 	}
 }

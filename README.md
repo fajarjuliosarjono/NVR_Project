@@ -43,6 +43,9 @@ Lupa password admin satu-satunya: hapus `users.json` agar admin awal dibuat ulan
 docker compose exec api rm /app/state/users.json && docker compose restart api
 ```
 
+## Monitoring
+Menu **Monitoring** (admin) menampilkan: kuota akun Google Drive dan porsi rekaman NVR, jumlah file dan rentang tanggal di Drive, laju pertumbuhan dan perkiraan kapan Drive penuh, antrean upload (jumlah, file tertua, kecepatan, perkiraan selesai, error terakhir), pemakaian disk lokal, dan ringkasan per kamera. Halaman diperbarui otomatis tiap 10 detik dan memberi peringatan (kuota hampir penuh, upload gagal, antrean menumpuk, disk hampir penuh). Datanya dari endpoint recorder `GET /status`. Statistik upload (berhasil/gagal, kecepatan) dihitung sejak recorder start; kuota akun dibaca dari `rclone about` dan di-cache 10 menit.
+
 ## Penyimpanan: buffer lokal + Google Drive (rclone)
 
 ### Cara kerja

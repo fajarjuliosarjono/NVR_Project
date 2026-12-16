@@ -89,6 +89,8 @@ type App struct {
 	rootCtx context.Context
 	liveMu  sync.Mutex
 	syncMu  sync.Mutex
+	up      uploadStats
+	about   aboutCache
 }
 
 func maskURL(raw string) string {
@@ -269,6 +271,8 @@ func httpErr(w http.ResponseWriter, code int, msg string) {
 
 func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /status", a.statusHandler)
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"status": "ok"})
