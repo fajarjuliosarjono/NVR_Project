@@ -42,7 +42,11 @@ class AppState extends ChangeNotifier {
     booting = true;
     bootError = null;
     notifyListeners();
-    await api.init();
+    try {
+      await api.init();
+    } catch (_) {
+      // Penyimpanan aman tidak terbaca: anggap belum login, pengguna bisa login ulang.
+    }
     if (api.hasSession) {
       try {
         user = await api.me();

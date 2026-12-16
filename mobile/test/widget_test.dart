@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nvr_mobile/core/api_client.dart';
 import 'package:nvr_mobile/main.dart';
@@ -27,6 +28,11 @@ Future<AppState> _state(ResponseBody Function(RequestOptions) onFetch) async {
   final prefs = await SharedPreferences.getInstance();
   final api = ApiClient(storage: MemoryTokenStorage(), dio: Dio()..httpClientAdapter = _Adapter(onFetch));
   return AppState(api: api, prefs: prefs);
+}
+
+class _BrokenStorage extends MemoryTokenStorage {
+  @override
+  Future<void> write(String key, String value) => throw PlatformException(code: 'keychain', message: 'gagal menulis keychain (-34018)');
 }
 
 Widget _app(AppState s) => ChangeNotifierProvider.value(value: s, child: const NvrApp());
@@ -109,5 +115,26 @@ void main() {
       expect(find.text('Belum ada kamera.\nAdmin dapat menambahkannya di menu Kelola.'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('kegagalan penyimpanan token tampil sebagai pesan, bukan diam', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final api = ApiClient(storage: _BrokenStorage(), dio: Dio()..httpClientAdapter = _Adapter((_) => _json(500, {})));
+    final s = AppState(api: api, prefs: prefs);
+    await s.boot();
+    await tester.pumpWidget(_app(s));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'nvr.test');
+    await tester.enterText(fields.at(1), 'admin');
+    await tester.enterText(fields.at(2), 'pw');
+    await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Gagal masuk'), findsOneWidget);
+    expect(find.textContaining('-34018'), findsOneWidget);
+    expect(s.loggedIn, isFalse);
   });
 }

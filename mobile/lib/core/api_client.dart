@@ -27,7 +27,10 @@ abstract class TokenStorage {
 }
 
 class SecureTokenStorage implements TokenStorage {
-  SecureTokenStorage([FlutterSecureStorage? s]) : _s = s ?? const FlutterSecureStorage();
+  // macOS: keychain "data protection" butuh entitlement dan penandatanganan khusus, sehingga build
+  // lokal/debug gagal menyimpan (error -34018). Keychain biasa (login keychain) berfungsi tanpa itu.
+  SecureTokenStorage([FlutterSecureStorage? s])
+      : _s = s ?? const FlutterSecureStorage(mOptions: MacOsOptions(usesDataProtectionKeychain: false));
   final FlutterSecureStorage _s;
 
   @override

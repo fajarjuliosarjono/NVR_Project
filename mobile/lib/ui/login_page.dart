@@ -43,6 +43,9 @@ class _LoginPageState extends State<LoginPage> {
       await context.read<AppState>().login(_server.text, _user.text.trim(), _pass.text);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      // Kesalahan non-API (mis. gagal menyimpan token di keychain) harus terlihat, jangan diam saja.
+      if (mounted) setState(() => _error = 'Gagal masuk: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
