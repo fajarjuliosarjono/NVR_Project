@@ -59,11 +59,12 @@ func (a *App) queryRows(query string, args ...any) []recRow {
 
 const selCols = `SELECT id,camera_id,path,uploaded,local FROM recordings `
 
+// Rekaman terbaru diunggah lebih dulu agar footage terkini cepat aman di remote; antrean lama menyusul.
 func (a *App) uploadOnce(ctx context.Context) {
 	if !a.remoteEnabled() {
 		return
 	}
-	for _, r := range a.queryRows(selCols + `WHERE uploaded=0 AND local=1 ORDER BY start LIMIT 20`) {
+	for _, r := range a.queryRows(selCols + `WHERE uploaded=0 AND local=1 ORDER BY start DESC LIMIT 20`) {
 		if ctx.Err() != nil {
 			return
 		}
