@@ -17,7 +17,7 @@ class HttpError extends Error {
   }
 }
 
-export function mountMobile(app, { users, sessions, auth, rate, RECORDER_URL, MEDIAMTX_HLS_URL, PUBLIC_URL, here }) {
+export function mountMobile(app, { users, sessions, auth, rate, RECORDER_URL, MEDIAMTX_HLS_URL, PUBLIC_URL, here, dist }) {
   const { requireAuth, requireAdmin } = auth;
   const r = express.Router();
   const json = express.json({ limit: '8kb' });
@@ -79,6 +79,15 @@ export function mountMobile(app, { users, sessions, auth, rate, RECORDER_URL, ME
   // ---------- publik ----------
   r.get('/health', (req, res) => res.json({ status: 'ok', api_version: 1, time: Math.floor(Date.now() / 1000) }));
   r.get('/openapi.yaml', (req, res) => res.type('application/yaml').send(fs.readFileSync(path.join(here, 'openapi.yaml'), 'utf8')));
+
+  // Rilis aplikasi terbaru (publik) untuk pengecekan update dari dalam aplikasi.
+  r.get('/app/latest', handle(async (req, res) => {
+    const platform = String(req.query.platform ?? '');
+    if (!['ios', 'android'].includes(platform)) throw new HttpError(400, 'bad_request', 'platform harus ios atau android');
+    const l = dist.latest(req, platform);
+    if (!l) throw new HttpError(404, 'not_found', 'belum ada rilis untuk platform ini');
+    res.set('Cache-Control', 'no-cache').json(l);
+  }));
 
   // ---------- autentikasi ----------
   function tokenResponse(username, device, created) {

@@ -12,6 +12,7 @@ Opsional: set `PUBLIC_URL=https://cctv.contoh.id` di `.env` agar URL stream yang
 | Fitur | Endpoint | Role |
 |---|---|---|
 | Cek server | `GET /v1/health` | publik |
+| Rilis aplikasi terbaru | `GET /v1/app/latest?platform=ios\|android` | publik |
 | Login | `POST /v1/auth/login` | publik |
 | Perbarui token | `POST /v1/auth/refresh` | publik |
 | Logout | `POST /v1/auth/logout` | publik |

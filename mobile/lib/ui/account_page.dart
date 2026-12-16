@@ -66,6 +66,13 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
+  Future<void> _checkUpdate() async {
+    final s = context.read<AppState>();
+    await s.checkUpdate(force: true);
+    if (!mounted) return;
+    showInfo(context, s.update != null ? 'Versi ${s.update!.version} tersedia' : 'Aplikasi sudah versi terbaru');
+  }
+
   Future<void> _logout() async {
     if (await confirm(context, 'Keluar?', 'Anda harus login lagi untuk membuka aplikasi.', action: 'Keluar')) {
       if (mounted) await context.read<AppState>().logout();
@@ -114,6 +121,13 @@ class _AccountPageState extends State<AccountPage> {
         Card(
           child: Column(children: [
             ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('Server'), subtitle: Text(_api.baseUrl ?? '-')),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('Versi aplikasi'),
+              subtitle: Text(s.appVersion.isEmpty ? '-' : s.appVersion),
+              trailing: TextButton(onPressed: _checkUpdate, child: const Text('Cek pembaruan')),
+            ),
             const Divider(height: 1),
             ListTile(leading: const Icon(Icons.lock_reset), title: const Text('Ganti password'), trailing: const Icon(Icons.chevron_right), onTap: _changePassword),
           ]),

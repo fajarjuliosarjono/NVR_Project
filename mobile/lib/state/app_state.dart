@@ -1,9 +1,11 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api_client.dart';
+import '../core/app_update.dart';
 import '../core/models.dart';
 
 /// Status aplikasi: sesi login, tema, dan klien API.
@@ -26,6 +28,9 @@ class AppState extends ChangeNotifier {
   bool booting = true;
   String? bootError; // jaringan bermasalah saat memulihkan sesi
   String? notice; // pesan untuk layar login
+  AppRelease? update; // versi lebih baru di server (null = terbaru / belum dicek)
+  String appVersion = ''; // mis. "1.0.0 (1)"
+  bool checkedUpdate = false;
 
   bool get loggedIn => user != null;
   bool get isAdmin => user?.isAdmin ?? false;
@@ -60,6 +65,33 @@ class AppState extends ChangeNotifier {
     }
     booting = false;
     notifyListeners();
+    if (user != null) checkUpdate();
+  }
+
+  /// Cek rilis terbaru di server ini. [force] mengabaikan pilihan "Nanti" sebelumnya.
+  Future<void> checkUpdate({bool force = false}) async {
+    final platform = Platform.isIOS ? 'ios' : (Platform.isAndroid ? 'android' : null);
+    try {
+      final info = await PackageInfo.fromPlatform();
+      appVersion = '${info.version} (${info.buildNumber})';
+      if (platform != null) {
+        final latest = await api.latestRelease(platform);
+        final newer = latest != null && latest.isNewerThan(info.version, info.buildNumber);
+        update = newer && (force || prefs.getString('dismissed_update') != latest.version) ? latest : null;
+        checkedUpdate = true;
+      }
+    } catch (_) {
+      // pengecekan update tidak boleh mengganggu pemakaian
+    }
+    notifyListeners();
+  }
+
+  void dismissUpdate() {
+    final u = update;
+    if (u == null) return;
+    prefs.setString('dismissed_update', u.version);
+    update = null;
+    notifyListeners();
   }
 
   Future<void> login(String serverUrl, String username, String password) async {
@@ -67,6 +99,7 @@ class AppState extends ChangeNotifier {
     user = await api.login(username, password, deviceName);
     notice = null;
     notifyListeners();
+    checkUpdate();
   }
 
   Future<void> logout() async {

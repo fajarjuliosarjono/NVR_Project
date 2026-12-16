@@ -22,6 +22,15 @@ flutter run                     # perangkat/emulator yang terhubung
 ```
 Saat pertama dibuka, isi **Alamat server** (mis. `cctv.contoh.id`; `https://` ditambahkan otomatis). Alamat `http://` diizinkan untuk jaringan lokal, tetapi aplikasi memberi peringatan karena tidak terenkripsi.
 
+### Pembaruan aplikasi (SideStore) dan publikasi ke server
+Aplikasi mengecek `GET /v1/app/latest` setelah login dan menampilkan banner bila ada versi lebih baru (cek manual: Akun, Cek pembaruan).
+Untuk iPhone dengan Apple ID gratis, rilis dipublikasikan ke server NVR dan dipasang/diperpanjang lewat SideStore:
+```sh
+scripts/publish-app.sh ios --bump --notes "catatan rilis"   # dari folder utama repo
+```
+Panduan lengkap (pemasangan SideStore, perpanjangan otomatis, rilis): [`../docs/APP_DISTRIBUSI.md`](../docs/APP_DISTRIBUSI.md).
+Ikon aplikasi dibuat oleh `tool/make_icon.py` dan diterapkan dengan `tool/apply_icon.sh`.
+
 ### Build rilis
 ```sh
 flutter build apk --release          # Android (APK)

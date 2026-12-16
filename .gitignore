@@ -9,3 +9,4 @@ rclone/
 api/state/
 next_task.txt
 api-detail.txt
+dist/

@@ -37,8 +37,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:?isi JWT_SECRET di .env}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       PUBLIC_URL: ${PUBLIC_URL:-}
+      DIST_DIR: /app/dist
     volumes:
       - api-state:/app/state   # users.json (daftar pengguna)
+      - ./dist:/app/dist:ro    # rilis aplikasi mobile (IPA/APK + releases.json), diisi scripts/publish-app.sh
     ports:
       - "${BIND_ADDR:-127.0.0.1}:3000:3000"  # default hanya localhost; isi BIND_ADDR=0.0.0.0 untuk akses dari LAN
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'app_update.dart';
 import 'models.dart';
 
 /// Error dari API. [status] null berarti masalah jaringan.
@@ -307,6 +308,18 @@ class ApiClient {
   }
 
   Future<void> syncDrive() => _request('POST', '/v1/recordings/sync');
+
+  // ---------- pembaruan aplikasi ----------
+
+  /// Rilis terbaru di server untuk [platform] ('ios' | 'android'); null bila belum ada.
+  Future<AppRelease?> latestRelease(String platform) async {
+    try {
+      return AppRelease.fromJson(_map(await _request('GET', '/v1/app/latest', query: {'platform': platform}, auth: false)));
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
 
   // ---------- monitoring & pengguna ----------
 

@@ -8,6 +8,7 @@ import { UserStore } from './users.js';
 import { SessionStore } from './sessions.js';
 import { makeAuth } from './auth.js';
 import { mountMobile } from './mobile.js';
+import { createDist } from './dist.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -21,6 +22,7 @@ const {
   COOKIE_SECURE = 'false',
   STATE_DIR = path.join(here, 'state'),
   PUBLIC_URL = '',
+  DIST_DIR = path.join(here, 'dist'),
 } = process.env;
 
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -31,6 +33,7 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 const users = new UserStore(STATE_DIR);
 const sessions = new SessionStore(STATE_DIR);
 const auth = makeAuth({ JWT_SECRET, users });
+const dist = createDist({ DIST_DIR, PUBLIC_URL });
 const { requireAuth, requireAdmin } = auth;
 // Admin awal dibuat dari .env hanya jika belum ada pengguna sama sekali.
 if (users.isEmpty()) {
@@ -143,7 +146,8 @@ app.delete('/users/:name', requireAuth, requireAdmin, wrap((req, res) => {
 }));
 
 // API mobile /v1 dan URL stream bertoken /s/...
-mountMobile(app, { users, sessions, auth, rate, RECORDER_URL, MEDIAMTX_HLS_URL, PUBLIC_URL, here });
+app.use('/app', dist.router); // halaman pasang + sumber SideStore/AltStore (publik, tanpa rahasia)
+mountMobile(app, { users, sessions, auth, rate, RECORDER_URL, MEDIAMTX_HLS_URL, PUBLIC_URL, here, dist });
 
 // API recorder: viewer hanya boleh GET; perubahan (tambah/hapus/start/stop kamera) khusus admin.
 app.use(

@@ -51,6 +51,8 @@ Opsional: set `PUBLIC_URL=https://domain-anda` di `.env` agar URL stream selalu 
 ## Aplikasi mobile (Flutter)
 Folder [`mobile/`](mobile/) berisi aplikasi Android dan iOS (Flutter): live semua kamera, rekaman (server atau Google Drive, filter, pencarian, putar/unduh), monitoring, kelola kamera dan pengguna, serta manajemen akun. Memakai API `/v1`. Cara menjalankan dan build rilis ada di [`mobile/README.md`](mobile/README.md).
 
+**Distribusi dan pembaruan:** server ini melayani halaman pasang `/app/` dan sumber **SideStore** (`/app/altstore.json`), sehingga iPhone dengan Apple ID gratis bisa memasang, memperbarui, dan memperpanjang aplikasi otomatis tanpa App Store. Rilis dipublikasikan dengan `scripts/publish-app.sh ios --bump`. Panduan lengkap: [`docs/APP_DISTRIBUSI.md`](docs/APP_DISTRIBUSI.md).
+
 ## Monitoring
 Menu **Monitoring** (admin) menampilkan: kuota akun Google Drive dan porsi rekaman NVR, jumlah file dan rentang tanggal di Drive, laju pertumbuhan dan perkiraan kapan Drive penuh, antrean upload (jumlah, file tertua, kecepatan, perkiraan selesai, error terakhir), pemakaian disk lokal, dan ringkasan per kamera. Halaman diperbarui otomatis tiap 10 detik dan memberi peringatan (kuota hampir penuh, upload gagal, antrean menumpuk, disk hampir penuh). Datanya dari endpoint recorder `GET /status`. Statistik upload (berhasil/gagal, kecepatan) dihitung sejak recorder start; kuota akun dibaca dari `rclone about` dan di-cache 10 menit.
 

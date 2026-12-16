@@ -51,6 +51,33 @@ paths:
                   status: { type: string, example: ok }
                   api_version: { type: integer, example: 1 }
                   time: { type: integer, description: Waktu server (Unix detik) }
+  /v1/app/latest:
+    get:
+      tags: [Auth]
+      summary: Rilis aplikasi terbaru di server (tanpa login)
+      description: Dipakai aplikasi untuk menampilkan banner "Versi baru tersedia". Bandingkan `version` lalu `build` dengan versi terpasang.
+      security: []
+      parameters:
+        - { name: platform, in: query, required: true, schema: { type: string, enum: [ios, android] } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  platform: { type: string }
+                  version: { type: string, example: 1.0.3 }
+                  build: { type: string, example: "4" }
+                  date: { type: string, example: "2026-12-17" }
+                  notes: { type: string }
+                  size: { type: integer }
+                  sha256: { type: string }
+                  download_url: { type: string }
+                  page_url: { type: string, description: Halaman pasang di server }
+                  source_url: { type: string, nullable: true, description: Sumber SideStore/AltStore (hanya iOS) }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/auth/login:
     post:
       tags: [Auth]
